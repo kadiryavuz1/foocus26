@@ -28,6 +28,15 @@ Image generation UI with two engines:
 3. Run the cells in order and open the `gradio.live` link. Optional: Hugging Face token as Colab secret
    `HF_TOKEN` for gated models.
 
+## Own LLM on Colab for Cline (VS Code)
+
+[![Open In Colab](https://colab.research.google.com/assets/colab-badge.svg)](https://colab.research.google.com/github/kadiryavuz1/foocus26/blob/main/llm_server_colab.ipynb)
+
+Runs a Hugging Face model (Qwen3-Coder, gpt-oss, … or any vLLM-supported repo) with vLLM on the Colab GPU and
+prints the settings for Cline's **OpenAI Compatible** provider (Base URL, API key, model id, context size).
+Auto model choice by GPU: L4 → Qwen3-Coder-30B (4-bit), A100 40 GB → Qwen3-Coder-30B FP8,
+A100 80 GB → Qwen3-Coder-30B full precision, 96 GB → Qwen3-Coder-Next FP8.
+
 ## Run on Windows (portable)
 
 1. Put this folder as `Fooocus` next to `python_embeded` (Fooocus Windows portable layout).
