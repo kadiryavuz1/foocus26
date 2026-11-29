@@ -79,8 +79,8 @@ Set *Developer Debug Mode → Forced Overwrite of Sampling Step* or change *Guid
 ## Google Colab
 
 Open [`fooocus_diffusers_colab.ipynb`](https://colab.research.google.com/github/kadiryavuz1/foocus26/blob/main/fooocus_diffusers_colab.ipynb)
-in Colab (for a private repo Colab asks to authorize GitHub), add a read-only GitHub token as the Colab secret
-`GITHUB_TOKEN`, pick a GPU runtime and run the cells in order; the notebook clones this repo.
+in Colab and run the cells in order; the notebook clones this repo (a GitHub token is only needed if the repo
+is private: Colab secret `GITHUB_TOKEN`).
 On Linux the installer creates a normal venv (`setup_env.py --target /content/python_diffusers`)
 and Fooocus finds it through the `diffusers_python` setting. Free Colab (T4 16 GB VRAM, ~12 GB RAM) runs
 SDXL, Z-Image and the GGUF models in fp16; Qwen-Image 2.1 / Krea-2 / Flux want an L4 or A100 with High-RAM.

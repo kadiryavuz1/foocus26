@@ -21,13 +21,12 @@ Image generation UI with two engines:
 
 ## Run on Google Colab
 
-1. In Colab: *File → Upload notebook* → [`fooocus_diffusers_colab.ipynb`](fooocus_diffusers_colab.ipynb)
-   (download it from this repo first).
-2. This repo is private, so add a GitHub token as Colab secret `GITHUB_TOKEN` (🔑 icon → *Notebook access* on).
-   Token: GitHub → *Settings → Developer settings → Fine-grained tokens* → only this repo →
-   *Contents: Read-only*. Optional: `HF_TOKEN` for gated Hugging Face models.
-3. *Runtime → Change runtime type → GPU* (L4 / A100 with High-RAM for Qwen-Image 2.1), run the cells in order,
-   open the `gradio.live` link.
+[![Open In Colab](https://colab.research.google.com/assets/colab-badge.svg)](https://colab.research.google.com/github/kadiryavuz1/foocus26/blob/main/fooocus_diffusers_colab.ipynb)
+
+1. Open the notebook with the badge above.
+2. *Runtime → Change runtime type → GPU* (L4 / A100 with High-RAM for Qwen-Image 2.1).
+3. Run the cells in order and open the `gradio.live` link. Optional: Hugging Face token as Colab secret
+   `HF_TOKEN` for gated models.
 
 ## Run on Windows (portable)
 
