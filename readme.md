@@ -32,7 +32,7 @@ Image generation UI with two engines:
 
 [![Open In Colab](https://colab.research.google.com/assets/colab-badge.svg)](https://colab.research.google.com/github/kadiryavuz1/foocus26/blob/main/llm_server_colab.ipynb)
 
-Runs a Hugging Face model (Qwen3-Coder, gpt-oss, … or any vLLM-supported repo) with vLLM on the Colab GPU and
+Runs any Hugging Face model on the Colab GPU (paste its link; normal weights run on vLLM, GGUF on llama.cpp) and
 prints the settings for Cline's **OpenAI Compatible** provider (Base URL, API key, model id, context size).
 Auto model choice by GPU: L4 → Qwen3-Coder-30B (4-bit), A100 40 GB → Qwen3-Coder-30B FP8,
 A100 80 GB → Qwen3-Coder-30B full precision, 96 GB → Qwen3-Coder-Next FP8.
