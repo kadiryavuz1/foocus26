@@ -1,0 +1,50 @@
+{
+    "default_model": "[Diffusers] Qwen--Qwen-Image-2.1",
+    "default_refiner": "None",
+    "default_refiner_switch": 0.5,
+    "default_loras": [
+        [
+            true,
+            "Genitalia-Anatomy-2.1-v1.safetensors",
+            1.0
+        ],
+        [
+            true,
+            "None",
+            1.0
+        ],
+        [
+            true,
+            "None",
+            1.0
+        ],
+        [
+            true,
+            "None",
+            1.0
+        ],
+        [
+            true,
+            "None",
+            1.0
+        ]
+    ],
+    "default_cfg_scale": 4.0,
+    "default_sample_sharpness": 2.0,
+    "default_performance": "Speed",
+    "default_prompt": "",
+    "default_prompt_negative": "",
+    "default_styles": [],
+    "available_aspect_ratios": [
+        "2048*2048", "2400*1792", "1792*2400", "2528*1696", "1696*2528", "2752*1536", "1536*2752",
+        "1024*1024", "1200*896", "896*1200", "1264*848", "848*1264", "1376*768", "768*1376"
+    ],
+    "default_aspect_ratio": "2048*2048",
+    "default_overwrite_step": -1,
+    "checkpoint_downloads": {},
+    "embeddings_downloads": {},
+    "lora_downloads": {
+        "Genitalia-Anatomy-2.1-v1.safetensors": "https://huggingface.co/perpetual3x/Qwen-Image-Genitalia-Anatomy-Fix-NSFW-LoRA-v1/resolve/main/Genitalia-Anatomy-2.1-v1.safetensors"
+    },
+    "previous_default_models": []
+}

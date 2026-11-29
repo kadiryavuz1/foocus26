@@ -1,0 +1,3 @@
+# Installed from https://download.pytorch.org/whl/cu128 (CUDA 12.8, supports RTX 20xx-50xx)
+torch==2.11.0
+torchvision==0.26.0
