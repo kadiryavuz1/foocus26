@@ -1,3 +1,9 @@
+> **This fork adds a diffusers backend** (Z-Image, FLUX.1 / Krea, Qwen-Image, SD 3.5, MiniMax-H3, GGUF
+> finetunes, their LoRAs, Vary / Upscale / Inpaint) next to the original SDXL engine, which is unchanged.
+> Run it in Colab: [open `fooocus_diffusers_colab.ipynb`](https://colab.research.google.com/github/kadiryavuz1/foocus26/blob/main/fooocus_diffusers_colab.ipynb).
+> Windows portable: run `python_embeded\python.exe -s Fooocus\diffusers_worker\setup_env.py` once from the
+> `Fooocus_win64` folder. Details: [diffusers_worker/README.md](diffusers_worker/README.md).
+
 <div align=center>
 <img src="https://github.com/lllyasviel/Fooocus/assets/19834515/483fb86d-c9a2-4c20-997c-46dafc124f25">
 </div>

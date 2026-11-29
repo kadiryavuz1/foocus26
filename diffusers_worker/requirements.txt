@@ -1,0 +1,18 @@
+# Libraries for the diffusers backend (separate from Fooocus' own python_embeded).
+# diffusers 0.41 adds MiniMax-H3, Qwen-Image 2.1; 0.36+ has Z-Image, Krea, Flux.2, HiDream, SD3.5.
+diffusers==0.41.0
+transformers==5.20.2
+huggingface_hub==1.33.0
+accelerate==1.15.0
+# LoRA support (diffusers load_lora_weights needs the PEFT backend)
+peft==0.22.0
+safetensors>=0.8.0
+# 4-bit / 8-bit weight quantization so big models fit in 8-12 GB VRAM
+bitsandbytes==0.50.2
+# GGUF quantized transformer files (city96 / QuantStack style)
+gguf==0.19.0
+sentencepiece
+protobuf
+tiktoken
+numpy
+pillow

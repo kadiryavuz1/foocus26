@@ -1,4 +1,5 @@
 import modules.core as core
+import gc
 import os
 import torch
 import modules.patch
@@ -9,6 +10,7 @@ import ldm_patched.modules.latent_formats
 import modules.inpaint_worker
 import extras.vae_interpose as vae_interpose
 from extras.expansion import FooocusExpansion
+import modules.diffusers_client as diffusers_client
 
 from ldm_patched.modules.model_base import SDXL, SDXLRefiner
 from modules.sample_hijack import clip_separate
@@ -224,6 +226,8 @@ def prepare_text_encoder(async_call=True):
     if async_call:
         # TODO: make sure that this is always called in an async way so that users cannot feel it.
         pass
+    if final_clip is None or final_expansion is None:
+        return  # SDXL models are unloaded while a diffusers model is in use
     assert_model_integrity()
     ldm_patched.modules.model_management.load_models_gpu([final_clip.patcher, final_expansion.patcher])
     return
@@ -240,6 +244,9 @@ def refresh_everything(refiner_model_name, base_model_name, loras,
     final_vae = None
     final_refiner_unet = None
     final_refiner_vae = None
+
+    # A diffusers model may still be resident in the worker process; give its RAM/VRAM back first.
+    diffusers_client.worker.stop()
 
     if use_synthetic_refiner and refiner_model_name == 'None':
         print('Synthetic Refiner Activated')
@@ -267,12 +274,42 @@ def refresh_everything(refiner_model_name, base_model_name, loras,
     return
 
 
-refresh_everything(
-    refiner_model_name=modules.config.default_refiner_model_name,
-    base_model_name=modules.config.default_base_model_name,
-    loras=get_enabled_loras(modules.config.default_loras),
-    vae_name=modules.config.default_vae,
-)
+@torch.no_grad()
+@torch.inference_mode()
+def free_sdxl_models():
+    """Releases the SDXL base/refiner/ControlNets so a diffusers model gets all RAM and VRAM.
+    They are reloaded automatically the next time an SDXL model is selected."""
+    global model_base, model_refiner, loaded_ControlNets
+    global final_unet, final_clip, final_vae, final_refiner_unet, final_refiner_vae
+
+    if model_base.filename is None and model_refiner.filename is None and final_unet is None:
+        ldm_patched.modules.model_management.unload_all_models()
+        return
+
+    print('[Diffusers] Unloading SDXL models to free memory.')
+    final_unet = final_clip = final_vae = final_refiner_unet = final_refiner_vae = None
+    model_base = core.StableDiffusionModel()
+    model_refiner = core.StableDiffusionModel()
+    loaded_ControlNets = {}
+    ldm_patched.modules.model_management.unload_all_models()
+    gc.collect()
+    ldm_patched.modules.model_management.soft_empty_cache(force=True)
+
+
+if diffusers_client.is_diffusers_name(modules.config.default_base_model_name):
+    # Default model is a diffusers model: don't load SDXL weights at startup, only the prompt expansion.
+    final_expansion = FooocusExpansion()
+elif not os.path.isfile(get_file_from_folder_list(modules.config.default_base_model_name, modules.config.paths_checkpoints)):
+    # e.g. started with --disable-preset-download to use only diffusers models
+    print(f'[Fooocus] Default model {modules.config.default_base_model_name} not found; skipping SDXL preload.')
+    final_expansion = FooocusExpansion()
+else:
+    refresh_everything(
+        refiner_model_name=modules.config.default_refiner_model_name,
+        base_model_name=modules.config.default_base_model_name,
+        loras=get_enabled_loras(modules.config.default_loras),
+        vae_name=modules.config.default_vae,
+    )
 
 
 @torch.no_grad()

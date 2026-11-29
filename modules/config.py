@@ -201,6 +201,7 @@ path_fooocus_expansion = get_dir_or_set_default('path_fooocus_expansion', '../mo
 path_wildcards = get_dir_or_set_default('path_wildcards', '../wildcards/')
 path_safety_checker = get_dir_or_set_default('path_safety_checker', '../models/safety_checker/')
 path_sam = get_dir_or_set_default('path_sam', '../models/sam/')
+paths_diffusers = get_dir_or_set_default('path_diffusers', ['../models/diffusers/'], True, make_directory=True)
 path_outputs = get_path_output()
 
 
@@ -668,6 +669,40 @@ metadata_created_by = get_config_item_or_set_default(
     expected_type=str
 )
 
+# Diffusers backend (Flux / Krea, Z-Image, Qwen-Image, MiniMax-H3, SD3.5, ...), see modules/diffusers_client.py
+diffusers_python = get_config_item_or_set_default(
+    key='diffusers_python',
+    default_value='',
+    validator=lambda x: isinstance(x, str),
+    disable_empty_as_none=True,
+    expected_type=str
+)
+diffusers_quantization = get_config_item_or_set_default(
+    key='diffusers_quantization',
+    default_value='auto',
+    validator=lambda x: x in ['auto', 'none', 'nf4', 'int8'],
+    expected_type=str
+)
+diffusers_offload = get_config_item_or_set_default(
+    key='diffusers_offload',
+    default_value='auto',
+    validator=lambda x: x in ['auto', 'none', 'model', 'group', 'sequential'],
+    expected_type=str
+)
+diffusers_dtype = get_config_item_or_set_default(
+    key='diffusers_dtype',
+    default_value='auto',
+    validator=lambda x: x in ['auto', 'bf16', 'fp16', 'fp32'],
+    expected_type=str
+)
+hf_token = get_config_item_or_set_default(
+    key='hf_token',
+    default_value='',
+    validator=lambda x: isinstance(x, str),
+    disable_empty_as_none=True,
+    expected_type=str
+)
+
 example_inpaint_prompts = [[x] for x in example_inpaint_prompts]
 example_enhance_detection_prompts = [[x] for x in example_enhance_detection_prompts]
 
@@ -792,6 +827,7 @@ with open(config_example_path, "w", encoding="utf-8") as json_file:
     json.dump({k: config_dict[k] for k in visited_keys}, json_file, indent=4)
 
 model_filenames = []
+diffusers_model_names = []
 lora_filenames = []
 vae_filenames = []
 wildcard_filenames = []
@@ -810,9 +846,15 @@ def get_model_filenames(folder_paths, extensions=None, name_filter=None):
     return files
 
 
+def get_diffusers_model_names():
+    from modules.diffusers_client import list_models
+    return list_models(paths_diffusers)
+
+
 def update_files():
-    global model_filenames, lora_filenames, vae_filenames, wildcard_filenames, available_presets
+    global model_filenames, diffusers_model_names, lora_filenames, vae_filenames, wildcard_filenames, available_presets
     model_filenames = get_model_filenames(paths_checkpoints)
+    diffusers_model_names = get_diffusers_model_names()
     lora_filenames = get_model_filenames(paths_loras)
     vae_filenames = get_model_filenames(path_vae)
     wildcard_filenames = get_files_from_folder(path_wildcards, ['.txt'])

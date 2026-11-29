@@ -654,7 +654,7 @@ with shared.gradio_root:
             with gr.Tab(label='Models'):
                 with gr.Group():
                     with gr.Row():
-                        base_model = gr.Dropdown(label='Base Model (SDXL only)', choices=modules.config.model_filenames, value=modules.config.default_base_model_name, show_label=True)
+                        base_model = gr.Dropdown(label='Base Model (SDXL or [Diffusers])', choices=modules.config.model_filenames + modules.config.diffusers_model_names, value=modules.config.default_base_model_name, show_label=True)
                         refiner_model = gr.Dropdown(label='Refiner (SDXL or SD 1.5)', choices=['None'] + modules.config.model_filenames, value=modules.config.default_refiner_model_name, show_label=True)
 
                     refiner_switch = gr.Slider(label='Refiner Switch At', minimum=0.1, maximum=1.0, step=0.0001,
@@ -685,6 +685,39 @@ with shared.gradio_root:
 
                 with gr.Row():
                     refresh_files = gr.Button(label='Refresh', value='\U0001f504 Refresh All Files', variant='secondary', elem_classes='refresh_button')
+
+                with gr.Accordion(label='Download diffusers model from Hugging Face', open=False):
+                    gr.HTML('Downloads a diffusers-format repo (one with <code>model_index.json</code>) into '
+                            '<code>models/diffusers</code>, e.g. <code>Tongyi-MAI/Z-Image-Turbo</code>, '
+                            '<code>black-forest-labs/FLUX.1-Krea-dev</code>, <code>Qwen/Qwen-Image</code>, '
+                            '<code>MiniMaxAI/MiniMax-H3-Image</code>. GGUF repos/finetunes work too: paste the repo or '
+                            'file link (e.g. <code>org/name/model-Q8_0.gguf</code>); the matching text encoder and VAE '
+                            'are fetched once from the official repo and shared. Gated repos need a token '
+                            '(<a href="https://huggingface.co/settings/tokens" target="_blank">huggingface.co/settings/tokens</a>). '
+                            'It shows up as <code>[Diffusers] ...</code> in Base Model when done.')
+                    with gr.Row():
+                        hf_repo_id = gr.Textbox(label='Repo id or URL', placeholder='Tongyi-MAI/Z-Image-Turbo', scale=3)
+                        hf_token = gr.Textbox(label='Token (optional)', type='password', scale=2,
+                                              value=modules.config.hf_token)
+                    hf_download_button = gr.Button(value='\u2b07 Download', variant='secondary')
+                    hf_download_log = gr.Textbox(label='Log', lines=8, max_lines=8, interactive=False)
+
+                    def hf_download_clicked(repo_id, token):
+                        import modules.diffusers_client as diffusers_client
+                        lines = []
+                        for line in diffusers_client.download(repo_id, token):
+                            # progress bars repaint the same line; keep the log short and current
+                            if lines and line.startswith(lines[-1][:12]) and '%' in line:
+                                lines[-1] = line
+                            else:
+                                lines.append(line)
+                            lines = lines[-40:]
+                            yield '\n'.join(lines), gr.update()
+                        modules.config.update_files()
+                        yield '\n'.join(lines), gr.update(choices=modules.config.model_filenames + modules.config.diffusers_model_names)
+
+                    hf_download_button.click(hf_download_clicked, inputs=[hf_repo_id, hf_token],
+                                             outputs=[hf_download_log, base_model], queue=True, show_progress=False)
             with gr.Tab(label='Advanced'):
                 guidance_scale = gr.Slider(label='Guidance Scale', minimum=1.0, maximum=30.0, step=0.01,
                                            value=modules.config.default_cfg_scale,
@@ -870,7 +903,7 @@ with shared.gradio_root:
 
                 def refresh_files_clicked():
                     modules.config.update_files()
-                    results = [gr.update(choices=modules.config.model_filenames)]
+                    results = [gr.update(choices=modules.config.model_filenames + modules.config.diffusers_model_names)]
                     results += [gr.update(choices=['None'] + modules.config.model_filenames)]
                     results += [gr.update(choices=[flags.default_vae] + modules.config.vae_filenames)]
                     if not args_manager.args.disable_preset_selection:

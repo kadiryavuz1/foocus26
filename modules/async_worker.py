@@ -200,6 +200,9 @@ def worker():
     from modules.upscaler import perform_upscale
     from modules.flags import Performance
     from modules.meta_parser import get_metadata_parser
+    from modules.diffusers_client import is_diffusers_name
+    import json
+    import modules.util
 
     pid = os.getpid()
     print(f'Started worker with PID {pid}')
@@ -639,7 +642,7 @@ def worker():
         return steps, switch, width, height
 
     def process_prompt(async_task, prompt, negative_prompt, base_model_additional_loras, image_number, disable_seed_increment, use_expansion, use_style,
-                       use_synthetic_refiner, current_progress, advance_progress=False):
+                       use_synthetic_refiner, current_progress, advance_progress=False, encode=True):
         prompts = remove_empty_str([safe_str(p) for p in prompt.splitlines()], default='')
         negative_prompts = remove_empty_str([safe_str(p) for p in negative_prompt.splitlines()], default='')
         prompt = prompts[0]
@@ -658,11 +661,12 @@ def worker():
                                                           modules.config.default_max_lora_number,
                                                           lora_filenames=lora_filenames)
         loras += async_task.performance_loras
-        pipeline.refresh_everything(refiner_model_name=async_task.refiner_model_name,
-                                    base_model_name=async_task.base_model_name,
-                                    loras=loras, base_model_additional_loras=base_model_additional_loras,
-                                    use_synthetic_refiner=use_synthetic_refiner, vae_name=async_task.vae_name)
-        pipeline.set_clip_skip(async_task.clip_skip)
+        if encode:
+            pipeline.refresh_everything(refiner_model_name=async_task.refiner_model_name,
+                                        base_model_name=async_task.base_model_name,
+                                        loras=loras, base_model_additional_loras=base_model_additional_loras,
+                                        use_synthetic_refiner=use_synthetic_refiner, vae_name=async_task.vae_name)
+            pipeline.set_clip_skip(async_task.clip_skip)
         if advance_progress:
             current_progress += 1
         progressbar(async_task, current_progress, 'Processing prompts ...')
@@ -739,6 +743,8 @@ def worker():
                 print(f'[Prompt Expansion] {expansion}')
                 t['expansion'] = expansion
                 t['positive'] = copy.deepcopy(t['positive']) + [expansion]  # Deep copy.
+        if not encode:
+            return tasks, use_expansion, loras, current_progress
         if advance_progress:
             current_progress += 1
         for i, t in enumerate(tasks):
@@ -849,6 +855,37 @@ def worker():
         async_task.adm_scaler_end = 0.0
         return current_progress
 
+    def prepare_inpaint_image_and_mask(async_task):
+        inpaint_image = async_task.inpaint_input_image['image']
+        inpaint_mask = async_task.inpaint_input_image['mask'][:, :, 0]
+
+        if async_task.inpaint_advanced_masking_checkbox:
+            if isinstance(async_task.inpaint_mask_image_upload, dict):
+                if (isinstance(async_task.inpaint_mask_image_upload['image'], np.ndarray)
+                        and isinstance(async_task.inpaint_mask_image_upload['mask'], np.ndarray)
+                        and async_task.inpaint_mask_image_upload['image'].ndim == 3):
+                    async_task.inpaint_mask_image_upload = np.maximum(
+                        async_task.inpaint_mask_image_upload['image'],
+                        async_task.inpaint_mask_image_upload['mask'])
+            if isinstance(async_task.inpaint_mask_image_upload,
+                          np.ndarray) and async_task.inpaint_mask_image_upload.ndim == 3:
+                H, W, C = inpaint_image.shape
+                async_task.inpaint_mask_image_upload = resample_image(async_task.inpaint_mask_image_upload,
+                                                                      width=W, height=H)
+                async_task.inpaint_mask_image_upload = np.mean(async_task.inpaint_mask_image_upload, axis=2)
+                async_task.inpaint_mask_image_upload = (async_task.inpaint_mask_image_upload > 127).astype(
+                    np.uint8) * 255
+                inpaint_mask = np.maximum(inpaint_mask, async_task.inpaint_mask_image_upload)
+
+        if int(async_task.inpaint_erode_or_dilate) != 0:
+            inpaint_mask = erode_or_dilate(inpaint_mask, async_task.inpaint_erode_or_dilate)
+
+        if async_task.invert_mask_checkbox:
+            inpaint_mask = 255 - inpaint_mask
+
+        inpaint_image = HWC3(inpaint_image)
+        return inpaint_image, inpaint_mask
+
     def apply_image_input(async_task, base_model_additional_loras, clip_vision_path, controlnet_canny_path,
                           controlnet_cpds_path, goals, inpaint_head_model_path, inpaint_image, inpaint_mask,
                           inpaint_parameterized,  ip_adapter_face_path, ip_adapter_path, ip_negative_path,
@@ -862,34 +899,7 @@ def worker():
         if (async_task.current_tab == 'inpaint' or (
                 async_task.current_tab == 'ip' and async_task.mixing_image_prompt_and_inpaint)) \
                 and isinstance(async_task.inpaint_input_image, dict):
-            inpaint_image = async_task.inpaint_input_image['image']
-            inpaint_mask = async_task.inpaint_input_image['mask'][:, :, 0]
-
-            if async_task.inpaint_advanced_masking_checkbox:
-                if isinstance(async_task.inpaint_mask_image_upload, dict):
-                    if (isinstance(async_task.inpaint_mask_image_upload['image'], np.ndarray)
-                            and isinstance(async_task.inpaint_mask_image_upload['mask'], np.ndarray)
-                            and async_task.inpaint_mask_image_upload['image'].ndim == 3):
-                        async_task.inpaint_mask_image_upload = np.maximum(
-                            async_task.inpaint_mask_image_upload['image'],
-                            async_task.inpaint_mask_image_upload['mask'])
-                if isinstance(async_task.inpaint_mask_image_upload,
-                              np.ndarray) and async_task.inpaint_mask_image_upload.ndim == 3:
-                    H, W, C = inpaint_image.shape
-                    async_task.inpaint_mask_image_upload = resample_image(async_task.inpaint_mask_image_upload,
-                                                                          width=W, height=H)
-                    async_task.inpaint_mask_image_upload = np.mean(async_task.inpaint_mask_image_upload, axis=2)
-                    async_task.inpaint_mask_image_upload = (async_task.inpaint_mask_image_upload > 127).astype(
-                        np.uint8) * 255
-                    inpaint_mask = np.maximum(inpaint_mask, async_task.inpaint_mask_image_upload)
-
-            if int(async_task.inpaint_erode_or_dilate) != 0:
-                inpaint_mask = erode_or_dilate(inpaint_mask, async_task.inpaint_erode_or_dilate)
-
-            if async_task.invert_mask_checkbox:
-                inpaint_mask = 255 - inpaint_mask
-
-            inpaint_image = HWC3(inpaint_image)
+            inpaint_image, inpaint_mask = prepare_inpaint_image_and_mask(async_task)
             if isinstance(inpaint_image, np.ndarray) and isinstance(inpaint_mask, np.ndarray) \
                     and (np.any(inpaint_mask > 127) or len(async_task.outpaint_selections) > 0):
                 progressbar(async_task, 1, 'Downloading upscale models ...')
@@ -1068,6 +1078,252 @@ def worker():
 
     @torch.no_grad()
     @torch.inference_mode()
+    class DiffusersMetadataParser:
+        """Fooocus-scheme metadata for diffusers models (the SDXL parsers hash single checkpoint files)."""
+
+        def __init__(self, full_prompt, full_negative_prompt):
+            self.full_prompt = full_prompt
+            self.full_negative_prompt = full_negative_prompt
+
+        def get_scheme(self):
+            return flags.MetadataScheme.FOOOCUS
+
+        def to_string(self, metadata):
+            res = {k: v for _, k, v in metadata}
+            res['full_prompt'] = self.full_prompt
+            res['full_negative_prompt'] = self.full_negative_prompt
+            if modules.config.metadata_created_by != '':
+                res['created_by'] = modules.config.metadata_created_by
+            return json.dumps(dict(sorted(res.items())))
+
+    def handle_diffusers(async_task, use_expansion, use_style):
+        """Text-to-image with a diffusers-format model (Flux / Krea, Z-Image, Qwen-Image, MiniMax-H3, SD3.5 ...)
+        running in the separate diffusers worker process. Prompt features (wildcards, arrays, styles,
+        Fooocus V2 expansion, multi-line prompts, LoRAs, seeds, image count, NSFW filter, metadata) are shared
+        with the SDXL path."""
+        import modules.diffusers_client as diffusers_client
+
+        processing_start_time = time.perf_counter()
+        if not diffusers_client.is_installed():
+            progressbar(async_task, 100, diffusers_client.install_hint())
+            print(f'[Diffusers] {diffusers_client.install_hint()}')
+            async_task.processing = False
+            return
+
+        model_path = diffusers_client.resolve_model_path(async_task.base_model_name, modules.config.paths_diffusers)
+
+        ignored = []
+        mode, source_image, source_mask, strength, post_process, mode_info = 'txt2img', None, None, None, None, []
+        if async_task.input_image_checkbox:
+            tab = async_task.current_tab
+            if (tab == 'uov' or (tab == 'ip' and async_task.mixing_image_prompt_and_vary_upscale)) \
+                    and async_task.uov_method != flags.disabled.casefold() and async_task.uov_input_image is not None:
+                image = HWC3(async_task.uov_input_image)
+                if 'vary' in async_task.uov_method:
+                    strength = 0.5 if 'subtle' in async_task.uov_method else 0.85
+                    if async_task.overwrite_vary_strength > 0:
+                        strength = async_task.overwrite_vary_strength
+                    shape_ceil = min(max(get_image_shape_ceil(image), 1024), 2048)
+                    source_image = set_image_shape_ceil(image, shape_ceil)
+                    mode = 'img2img'
+                    mode_info = [('Vary', 'uov_method', async_task.uov_method), ('Denoising Strength', 'denoising_strength', strength)]
+                elif 'upscale' in async_task.uov_method:
+                    progressbar(async_task, 1, 'Downloading upscale models ...')
+                    modules.config.downloading_upscale_model()
+                    H, W, C = image.shape
+                    progressbar(async_task, 1, f'Upscaling image from {str((W, H))} ...')
+                    image = perform_upscale(image)
+                    f = 1.5 if '1.5x' in async_task.uov_method else (2.0 if '2x' in async_task.uov_method else 1.0)
+                    shape_ceil = get_shape_ceil(H * f, W * f)
+                    if shape_ceil < 1024:
+                        image = set_image_shape_ceil(image, 1024)
+                        shape_ceil = 1024
+                    else:
+                        image = resample_image(image, width=W * f, height=H * f)
+                    if 'fast' in async_task.uov_method or shape_ceil > 2800:
+                        # same as SDXL: return the super-resolution image directly (no diffusion)
+                        d = [('Upscale (Fast)', 'upscale_fast', '2x')]
+                        if modules.config.default_black_out_nsfw or async_task.black_out_nsfw:
+                            image = default_censor(image)
+                        path = log(image, d, output_format=async_task.output_format)
+                        yield_result(async_task, path, 100, async_task.black_out_nsfw, False, do_not_show_finished_images=True)
+                        async_task.processing = False
+                        return
+                    strength = 0.382
+                    if async_task.overwrite_upscale_strength > 0:
+                        strength = async_task.overwrite_upscale_strength
+                    source_image = image
+                    mode = 'img2img'
+                    mode_info = [('Upscale', 'uov_method', async_task.uov_method), ('Denoising Strength', 'denoising_strength', strength)]
+            elif (tab == 'inpaint' or (tab == 'ip' and async_task.mixing_image_prompt_and_inpaint)) \
+                    and isinstance(async_task.inpaint_input_image, dict):
+                inpaint_image, inpaint_mask = prepare_inpaint_image_and_mask(async_task)
+                if np.any(inpaint_mask > 127) or len(async_task.outpaint_selections) > 0:
+                    if async_task.inpaint_additional_prompt != '':
+                        if async_task.prompt == '':
+                            async_task.prompt = async_task.inpaint_additional_prompt
+                        else:
+                            async_task.prompt = async_task.inpaint_additional_prompt + '\n' + async_task.prompt
+                    progressbar(async_task, 1, 'Downloading upscale models ...')
+                    modules.config.downloading_upscale_model()
+                    inpaint_image, inpaint_mask = apply_outpaint(async_task, inpaint_image, inpaint_mask)
+                    strength = float(async_task.inpaint_strength)
+                    # Fooocus' own crop-around-mask, upscale, fill and paste-back (keeps pixels outside the mask)
+                    current = inpaint_worker.InpaintWorker(image=inpaint_image, mask=inpaint_mask,
+                                                           use_fill=strength > 0.99,
+                                                           k=async_task.inpaint_respective_field)
+                    source_image = current.interested_fill
+                    source_mask = current.interested_mask
+                    post_process = current.post_process
+                    mode = 'inpaint'
+                    mode_info = [('Inpaint', 'inpaint', 'outpaint ' + str(async_task.outpaint_selections)
+                                  if len(async_task.outpaint_selections) > 0 else 'inpaint'),
+                                 ('Denoising Strength', 'denoising_strength', strength)]
+            if tab == 'ip' or async_task.mixing_image_prompt_and_vary_upscale or async_task.mixing_image_prompt_and_inpaint:
+                ignored.append('Image Prompt (IP-Adapter/ControlNet are SDXL models)')
+            if tab == 'enhance':
+                ignored.append('Enhance (uses the SDXL inpaint engine)')
+        if async_task.refiner_model_name != 'None':
+            ignored.append('Refiner')
+        if async_task.performance_selection in [Performance.EXTREME_SPEED, Performance.LIGHTNING, Performance.HYPER_SD]:
+            ignored.append(f"{async_task.performance_selection.value} (SDXL speed LoRA; the model's recommended steps are used)")
+        if async_task.freeu_enabled:
+            ignored.append('FreeU')
+        for item in ignored:
+            print(f'[Diffusers] Not available for diffusers models, ignored: {item}')
+
+        width, height = async_task.aspect_ratios_selection.replace('×', ' ').split(' ')[:2]
+        width, height = int(width), int(height)
+        if async_task.overwrite_width > 0:
+            width = async_task.overwrite_width
+        if async_task.overwrite_height > 0:
+            height = async_task.overwrite_height
+        width, height = width // 16 * 16, height // 16 * 16
+        if source_image is not None:
+            height, width = source_image.shape[:2]
+            source_path = os.path.join(modules.config.temp_path, f'diffusers_{os.getpid()}_source.npy')
+            os.makedirs(modules.config.temp_path, exist_ok=True)
+            np.save(source_path, np.ascontiguousarray(source_image))
+            mask_path = None
+            if source_mask is not None:
+                mask_path = os.path.join(modules.config.temp_path, f'diffusers_{os.getpid()}_mask.npy')
+                np.save(mask_path, np.ascontiguousarray(source_mask))
+            print(f'[Diffusers] {mode}: {width}x{height}, strength {strength}')
+
+        # None = use the model's recommended value. The Fooocus defaults (30 steps, CFG 4) are tuned for SDXL and
+        # would hurt distilled models (Z-Image-Turbo, FLUX.1-schnell, MiniMax: 4-9 steps, no CFG).
+        steps = async_task.overwrite_step if async_task.overwrite_step > 0 else None
+        guidance = None
+        if abs(float(async_task.cfg_scale) - float(modules.config.default_cfg_scale)) > 1e-4:
+            guidance = float(async_task.cfg_scale)
+
+        current_progress = 1
+        progressbar(async_task, current_progress, 'Freeing SDXL memory ...')
+        pipeline.free_sdxl_models()
+
+        tasks, use_expansion, loras, current_progress = process_prompt(
+            async_task, async_task.prompt, async_task.negative_prompt, [], async_task.image_number,
+            async_task.disable_seed_increment, use_expansion, use_style, False, current_progress,
+            advance_progress=True, encode=False)
+        # GPT-2 prompt expansion ran on the GPU; release it before the big model loads.
+        ldm_patched.modules.model_management.unload_all_models()
+        ldm_patched.modules.model_management.soft_empty_cache(force=True)
+
+        lora_paths = []
+        for name, weight in loras:
+            if name == 'None':
+                continue
+            path = name if os.path.isabs(name) else modules.util.get_file_from_folder_list(name, modules.config.paths_loras)
+            if os.path.exists(path):
+                lora_paths.append([path, weight])
+
+        total_count = len(tasks)
+        sampling_start = current_progress + 1
+
+        for current_task_id, task in enumerate(tasks):
+            if async_task.last_stop == 'stop':
+                break
+            positive = task['positive']
+            if use_expansion and len(positive) > 0:
+                expansion = positive[-1]
+                prefix = safe_str(task['task_prompt']) + ','
+                suffix = expansion[len(prefix):].strip() if expansion.startswith(prefix) else expansion
+                positive = positive[:-1] + ([suffix] if suffix else [])
+            prompt_text = ', '.join(p for p in positive if p.strip())
+            negative_text = ', '.join(n for n in task['negative'] if n.strip())
+
+            def on_event(msg, current_task_id=current_task_id):
+                ev = msg.get('event')
+                if ev == 'progress':
+                    frac = (current_task_id + msg['step'] / max(msg['total'], 1)) / total_count
+                    async_task.yields.append(['preview', (
+                        int(sampling_start + (99 - sampling_start) * frac),
+                        f'Sampling step {msg["step"]}/{msg["total"]}, image {current_task_id + 1}/{total_count} ...',
+                        None)])
+                elif ev == 'status':
+                    progressbar(async_task, sampling_start, msg['text'])
+                elif ev == 'warning':
+                    print(f'[Diffusers] {msg["text"]}')
+
+            out_path = os.path.join(modules.config.temp_path, f'diffusers_{os.getpid()}_{current_task_id}.npy')
+            os.makedirs(modules.config.temp_path, exist_ok=True)
+            progressbar(async_task, sampling_start, f'Preparing task {current_task_id + 1}/{total_count} ...')
+            result = diffusers_client.worker.generate(
+                on_event=on_event, should_stop=lambda: async_task.last_stop is not False,
+                model_path=model_path, prompt=prompt_text, negative_prompt=negative_text,
+                width=width, height=height, steps=steps, guidance=guidance, seed=task['task_seed'],
+                loras=lora_paths, out_path=out_path,
+                quantization=modules.config.diffusers_quantization, offload=modules.config.diffusers_offload,
+                dtype=modules.config.diffusers_dtype,
+                mode=mode, strength=strength,
+                image_path=source_path if source_image is not None else None,
+                mask_path=mask_path if source_image is not None else None)
+
+            if result['event'] == 'interrupted':
+                if async_task.last_stop == 'skip':
+                    print('User skipped')
+                    async_task.last_stop = False
+                    continue
+                print('User stopped')
+                break
+
+            img = np.load(result['path'])
+            os.remove(result['path'])
+            if post_process is not None:
+                img = post_process(img)  # paste the inpainted crop back into the full image
+            print(f'[Diffusers] {result["pipeline"]} ({result["placement"]}) image in {result["seconds"]} s')
+
+            imgs = [img]
+            if modules.config.default_black_out_nsfw or async_task.black_out_nsfw:
+                progressbar(async_task, 99, 'Checking for NSFW content ...')
+                imgs = default_censor(imgs)
+
+            progressbar(async_task, 99, f'Saving image {current_task_id + 1}/{total_count} to system ...')
+            d = [('Prompt', 'prompt', task['log_positive_prompt']),
+                 ('Negative Prompt', 'negative_prompt', task['log_negative_prompt']),
+                 ('Fooocus V2 Expansion', 'prompt_expansion', task['expansion']),
+                 ('Styles', 'styles', str(task['styles'] if not use_expansion else [fooocus_expansion] + task['styles'])),
+                 ('Steps', 'steps', result['steps']),
+                 ('Resolution', 'resolution', str((img.shape[1], img.shape[0])))] + mode_info + [
+                 ('Guidance Scale', 'guidance_scale', result['guidance']),
+                 ('Base Model', 'base_model', async_task.base_model_name),
+                 ('Pipeline', 'pipeline', f'{result["pipeline"]} ({result["placement"]})'),
+                 ('Seed', 'seed', str(task['task_seed']))]
+            for li, (n, w) in enumerate(loras):
+                if n != 'None':
+                    d.append((f'LoRA {li + 1}', f'lora_combined_{li + 1}', f'{n} : {w}'))
+            d.append(('Version', 'version', 'Fooocus v' + fooocus_version.version))
+            metadata_parser = None
+            if async_task.save_metadata_to_images:
+                metadata_parser = DiffusersMetadataParser(prompt_text, negative_text)
+            img_paths = [log(x, d, metadata_parser, async_task.output_format, task) for x in imgs]
+            yield_result(async_task, img_paths, 99, async_task.black_out_nsfw, False,
+                         do_not_show_finished_images=total_count == 1 or async_task.disable_intermediate_results)
+
+        # The SDXL engine's interrupt flag may have been raised by Stop/Skip; clear it so the next SDXL run is not aborted.
+        ldm_patched.modules.model_management.interrupt_current_processing(False)
+        stop_processing(async_task, processing_start_time)
+
     def handler(async_task: AsyncTask):
         preparation_start_time = time.perf_counter()
         async_task.processing = True
@@ -1088,6 +1344,10 @@ def worker():
         if async_task.base_model_name == async_task.refiner_model_name:
             print(f'Refiner disabled because base model and refiner are same.')
             async_task.refiner_model_name = 'None'
+
+        if is_diffusers_name(async_task.base_model_name):
+            handle_diffusers(async_task, use_expansion, use_style)
+            return
 
         current_progress = 0
         if async_task.performance_selection == Performance.EXTREME_SPEED:
