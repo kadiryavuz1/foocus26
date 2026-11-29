@@ -15,6 +15,13 @@ if "GRADIO_SERVER_PORT" not in os.environ:
 
 ssl._create_default_https_context = ssl._create_unverified_context
 
+# Jupyter/Colab set MPLBACKEND to their inline backend, which a separate Python env doesn't have -> matplotlib
+# (imported by gradio) refuses to start. Fall back to the headless backend in that case.
+if os.environ.get('MPLBACKEND', '').startswith('module://'):
+    import importlib.util
+    if importlib.util.find_spec(os.environ['MPLBACKEND'][len('module://'):].split('.')[0]) is None:
+        os.environ['MPLBACKEND'] = 'Agg'
+
 import platform
 import fooocus_version
 
