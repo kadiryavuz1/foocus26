@@ -115,7 +115,8 @@ def main():
 
     # torch must come from the CUDA index; installing it in its own step avoids pip picking the CPU wheel from PyPI.
     run(pip + ['--index-url', TORCH_INDEX_URL] + read_requirements('requirements_torch.txt'))
-    run(pip + ['-r', os.path.join(HERE, 'requirements.txt')])
+    # keep exactly the CUDA torch build from above (other packages must not pull a different torch from PyPI)
+    run(pip + ['-r', os.path.join(HERE, 'requirements.txt'), '-c', os.path.join(HERE, 'requirements_torch.txt')])
     run([python, '-c', 'import torch, diffusers, transformers; '
                        'print("torch", torch.__version__, "cuda", torch.cuda.is_available()); '
                        'print("diffusers", diffusers.__version__, "transformers", transformers.__version__)'])
